@@ -835,8 +835,8 @@ function App() {
                   </>
                 ) : modal === "borrower" ? (
                   <>
-                    {field("Name", "name", item.name)}
-                    {field("Phone", "phone", item.phone, "tel")}
+                    {field("Name (required)", "name", item.name)}
+                    {field("Phone", "phone", item.phone, "tel", undefined, true)}
                     {field(
                       "Address",
                       "address",
@@ -858,7 +858,7 @@ function App() {
                       "text",
                       b
                         .filter((x) => !x.archived)
-                        .map((x) => ({ ...x, name: x.name + " · " + x.phone })),
+                        .map((x) => ({ ...x, name: x.name + " · " + (x.phone || short(x.id)) })),
                     )}
                     {field("Principal", "amount", "", "number")}
                     {field("Issue date", "issued", today, "date")}
@@ -923,4 +923,3 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
-
