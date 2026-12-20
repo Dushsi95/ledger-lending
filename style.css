@@ -1,0 +1,242 @@
+@import "tailwindcss";
+body {
+  background: #f3f6fa;
+  color: #172941;
+  font: 14px/1.55 system-ui;
+  font-variant-numeric: tabular-nums;
+}
+aside {
+  position: fixed;
+  inset: 0 auto 0 0;
+  background: #10253b;
+  color: white;
+  width: 220px;
+  padding: 32px 18px;
+}
+nav {
+  margin: 42px 0;
+}
+aside button {
+  width: 100%;
+  background: none;
+  color: #c3d1df;
+  margin-bottom: 6px;
+}
+aside h2 {
+  padding-left: 14px;
+}
+aside h2 svg {
+  color: #50dfc4;
+}
+main {
+  margin-left: 220px;
+  padding: 4vw;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+}
+header,
+button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+}
+button {
+  cursor: pointer;
+  border-radius: 9px;
+  background: #087f73;
+  padding: 11px 16px;
+  font-weight: 600;
+  color: white;
+}
+button:hover,
+.selected {
+  background: #11665f;
+  color: white;
+}
+button:disabled {
+  opacity: 0.55;
+}
+svg {
+  width: 19px;
+}
+h1 {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -1px;
+}
+h2 {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.4px;
+}
+section h2 {
+  margin-bottom: 14px;
+}
+section,
+article {
+  background: white;
+  border: 1px solid #dfe6ee;
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 3px 10px #193e5c05;
+  overflow-wrap: anywhere;
+}
+article,
+p,
+th {
+  color: #607189;
+}
+strong {
+  display: block;
+  color: #15344c;
+  font-size: clamp(16px, 1.6vw, 27px);
+  margin-top: 12px;
+}
+article:first-child,
+article:first-child strong {
+  background: #115654;
+  color: white;
+}
+table {
+  width: 100%;
+  white-space: nowrap;
+  text-align: left;
+}
+td,
+th {
+  padding: 14px 10px;
+  border-bottom: 1px solid #edf1f5;
+}
+th {
+  font-size: 12px;
+  background: #f7f9fc;
+}
+.link {
+  color: #087f73;
+  background: #ecfaf7;
+}
+.Overdue,
+[role="alert"] {
+  color: #b63d37;
+}
+.Completed,
+[role="status"] {
+  color: #087f73;
+}
+form,
+label {
+  display: grid;
+  gap: 6px;
+}
+form {
+  gap: 14px;
+  margin: 16px 0;
+}
+input,
+select {
+  background: white;
+  border: 1px solid #ccd8e3;
+  border-radius: 8px;
+  padding: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+section header,
+p {
+  margin: 10px 0;
+}
+.overlay,
+.gate {
+  position: fixed;
+  inset: 0;
+  background: #10253b99;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  z-index: 3;
+}
+.gate {
+  background: linear-gradient(125deg, #0f253e, #11695f);
+}
+.overlay section,
+.gate section {
+  width: min(440px, 91vw);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: 30px;
+}
+@media (max-width: 850px) {
+  aside {
+    position: static;
+    width: auto;
+    padding: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  aside button {
+    width: auto;
+    padding: 9px;
+  }
+  nav {
+    order: 3;
+    display: flex;
+    overflow: auto;
+    margin: 8px 0 0;
+  }
+  nav button {
+    flex-wrap: nowrap;
+  }
+  main {
+    margin: 0;
+    padding: 16px;
+  }
+  article,
+  section {
+    padding: 14px;
+  }
+}
+@media print {
+  aside,
+  main > header,
+  button:not(.link),
+  body:has(.overlay) main {
+    display: none !important;
+  }
+  main {
+    margin: 0;
+    padding: 0;
+  }
+  section,
+  .overlay,
+  .overlay section {
+    position: static;
+    max-height: none;
+    width: auto;
+    overflow: visible;
+    border: 0;
+    display: block;
+    background: white;
+  }
+  .overflow-auto {
+    overflow: visible;
+  }
+  td,
+  th {
+    white-space: normal;
+    padding: 4px;
+    font-size: 10px;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  .link {
+    padding: 0;
+  }
+}
