@@ -240,3 +240,45 @@ p {
     padding: 0;
   }
 }
+@media screen {
+  body.night {
+    background: #091626;
+    color: #e0ecfa;
+    color-scheme: dark;
+  }
+  .night section,
+  .night article,
+  .night input,
+  .night select,
+  .night th,
+  .night .recharts-default-tooltip {
+    background: #15283b !important;
+    color: #e0ecfa;
+  }
+  .night strong,
+  .night p,
+  .night th {
+    color: #bdd1e5;
+  }
+  .night :is(section, td, article, th, input, select) {
+    border-color: #365067;
+  }
+  .night .Overdue,
+  .night [role="alert"] {
+    color: #fda4af;
+  }
+  .night .Completed,
+  .night [role="status"] {
+    color: #5eead4;
+  }
+}
+header input,
+header select {
+  max-width: 100%;
+}
+header label {
+  min-width: 0;
+}
+progress {
+  height: 10px;
+}

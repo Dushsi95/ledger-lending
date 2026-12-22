@@ -36,6 +36,7 @@ const tabs = [
   "Payments",
   "Reports",
   "Settings",
+  "Money ledger",
 ];
 const uid = () => crypto.randomUUID();
 const short = (id: string) => id.slice(0, 8);
@@ -92,20 +93,32 @@ function field(
           minLength={type === "password" && name === "newPass" ? 12 : undefined}
           min={
             type === "number"
-              ? name === "rate"
+              ? ["rate", "threshold"].includes(name)
                 ? 0
                 : name === "amount"
                   ? 0.01
                   : 1
               : undefined
           }
-          step={name === "amount" ? ".01" : name === "rate" ? ".001" : 1}
+          step={
+            ["amount", "threshold"].includes(name)
+              ? ".01"
+              : name === "rate"
+                ? ".001"
+                : 1
+          }
         />
       )}
     </label>
   );
 }
 function App() {
+  const [lender, setLender] = state("All lenders"),
+    [kind, setKind] = state("All types"),
+    [plan, setPlan] = state("Scheduled"),
+    [start, setStart] = state(""),
+    [end, setEnd] = state("");
+
   const [session, S] = state("Loading"),
     [raw, R] = state<Row | null>(null),
     [busy, B] = state(false),
@@ -120,6 +133,9 @@ function App() {
     [report, G] = state("Daily"),
     [from, D] = state(""),
     [to, E] = state("");
+  useEffect(() => {
+    document.body.classList.toggle("night", raw?.cfg?.theme === "Dark");
+  }, [raw]);
   async function run(fn: () => Promise<void>) {
     if (busy) return;
     B(true);
@@ -163,7 +179,7 @@ function App() {
         I({});
         M("");
       } else if (
-        event === "INITIAL_SESSION" && session === "Loading" ||
+        (event === "INITIAL_SESSION" && session === "Loading") ||
         (event === "SIGNED_IN" && session === "Sign in")
       )
         setTimeout(() => run(load), 0);
@@ -262,11 +278,12 @@ function App() {
   });
   const { b, l, p, s, c } = allocate(raw, today);
   const money = (n: bigint | number) =>
+    (BigInt(n) < 0n ? "−" : "") +
     c.currency +
     " " +
-    (BigInt(n) / 100n).toLocaleString("en-US") +
+    ((BigInt(n) < 0n ? -BigInt(n) : BigInt(n)) / 100n).toLocaleString("en-US") +
     "." +
-    String(BigInt(n) % 100n).padStart(2, "0");
+    String((BigInt(n) < 0n ? -BigInt(n) : BigInt(n)) % 100n).padStart(2, "0");
   const user = b.find((x) => x.id === person),
     detail = l.find((x) => x.id === loan);
   const ls = l.filter(
@@ -278,16 +295,21 @@ function App() {
   const active = ls.filter((x) => x.left),
     late = s.filter((x) => x.left && x.due < today);
   const matches = (x: Row) =>
-    [x.name, x.phone, x.id, x.reference, x.loan]
+    [x.name, x.phone, x.role, x.notes, x.lender, x.id, x.reference, x.loan]
       .join(" ")
       .toLowerCase()
       .includes(q.toLowerCase());
   function open(name: string, row: Row = { id: uid() }) {
+    setPlan("Scheduled");
     A(name);
     I(row);
     M("");
   }
   function go(i: number) {
+    setStart("");
+    setEnd("");
+    setLender("All lenders");
+    setKind("All types");
     T(i);
     Q("");
     F("All");
@@ -317,34 +339,45 @@ function App() {
   );
   const loans = (rows: Row[]) =>
     table(
-      "Loan|Borrower|Issued|Principal|Interest|Paid|Balance|Status",
+      "Loan|Borrower|Lender|Issued|Due|Principal|Interest|Paid|Balance|Status|Notes",
       rows.map((x) => [
         link(x),
         x.name,
+        x.lender || "Unassigned",
         x.issued,
+        dueLabel(x.dues.at(-1)?.due),
         money(x.amount),
         money(x.interest),
         money(x.paid),
         money(x.left),
-        <span className={x.status}>{x.status}</span>,
+        <span className={x.status}>
+          {x.status === "Active" && x.paid ? "Partially Paid" : x.status}
+        </span>,
+        x.notes,
       ]),
     );
   const dues = (rows: Row[]) =>
     table(
       "Due|Loan|Borrower|Principal|Interest|Remaining|Status",
       rows.map((x) => [
-        x.due,
+        dueLabel(x.due),
         link(x),
         x.name,
         money(x.principal),
         money(x.interest),
         money(x.left),
-        !x.left ? "Paid" : x.due < today ? "Overdue" : "Upcoming",
+        !x.left
+          ? "Paid"
+          : x.due === "9999-12-31"
+            ? "Open"
+            : x.due < today
+              ? "Overdue"
+              : "Upcoming",
       ]),
     );
   const payments = (rows: Row[]) =>
     table(
-      "Date|Loan|Borrower|Amount|Interest|Method|Reference|Receipt",
+      "Date|Loan|Borrower|Amount|Interest|Method|Reference|Notes|Receipt|Correction",
       [...rows]
         .reverse()
         .map((x) => [
@@ -355,7 +388,9 @@ function App() {
           money(x.earned),
           x.method,
           x.reference,
+          x.notes,
           action("Receipt", () => open("receipt", x)),
+          tab !== 4 && correct("Reverse", "reverse", x),
         ]),
     );
   const cards = (values: Row) => (
@@ -374,6 +409,13 @@ function App() {
     d.setUTCMonth(d.getUTCMonth() + i - 5);
     return {
       month: date(d).slice(0, 7),
+      Lent:
+        Number(
+          sum(
+            l.filter((x) => x.issued.startsWith(date(d).slice(0, 7))),
+            "amount",
+          ),
+        ) / 100,
       Collected:
         Number(
           sum(
@@ -464,10 +506,141 @@ function App() {
     ).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff", text]));
-    a.download = report + ".csv";
+    a.download = (tab === 4 ? report : tabs[tab]) + ".csv";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
+  const lenders = ["Dushyantha", "Hiruni", "Unassigned"];
+  const dueLabel = (v: string) => (v === "9999-12-31" ? "No due date" : v);
+  const correct = (label: string, op: string, x: Row) =>
+    action(label, () => {
+      if (
+        confirm(
+          label +
+            " " +
+            (x.amount ? money(x.amount) : x.name) +
+            " · " +
+            short(x.id) +
+            "? This correction is permanent.",
+        )
+      )
+        run(async () => {
+          await rpc(op, { id: x.id });
+          await load();
+          if (op !== "reverse") go(tab);
+          M("Correction recorded");
+        });
+    });
+  const period = (v: string) => (!start || v >= start) && (!end || v <= end);
+  const dates = (
+    <>
+      <label>
+        From
+        <input
+          type="date"
+          value={start}
+          onChange={(e) => setStart(e.target.value)}
+        />
+      </label>
+      <label>
+        To
+        <input
+          type="date"
+          value={end}
+          onChange={(e) => setEnd(e.target.value)}
+        />
+      </label>
+      {action("CSV", csv)}
+    </>
+  );
+  const capital: Row[] = raw.capital || [];
+  const flow: Row[] = [
+    ...capital.map((x) => ({ ...x, day: x.posted })),
+    ...l.map((x) => ({ ...x, day: x.issued, kind: "Loan Given" })),
+    ...p.map((x) => ({ ...x, day: x.paid, kind: "Repayment" })),
+  ].sort(
+    (a: Row, b: Row) =>
+      a.day.localeCompare(b.day) || a.created.localeCompare(b.created),
+  );
+  let cash = 0n;
+  for (const x of flow) {
+    x.out = ["Loan Given", "Capital Out"].includes(x.kind);
+    cash += BigInt(x.amount) * (x.out ? -1n : 1n);
+    x.balance = cash;
+  }
+  const journal = (rows: Row[]) =>
+    table(
+      "Date|Type|Borrower|In|Out|Balance|Notes",
+      rows.map((x) => [
+        x.day,
+        x.kind,
+        x.name || "—",
+        x.out ? "" : money(x.amount),
+        x.out ? money(x.amount) : "",
+        money(x.balance),
+        [x.reference, x.notes].filter(Boolean).join(" · "),
+      ]),
+    );
+  const lent = sum(l, "amount"),
+    recovered = sum(p, "principal");
+  const ranking = b
+    .map((x) => ({
+      name: x.name,
+      total: sum(
+        l.filter((y) => y.borrower === x.id),
+        "left",
+      ),
+    }))
+    .filter((x) => x.total > 0n)
+    .sort((a, b) => (a.total > b.total ? -1 : 1))
+    .slice(0, 5);
+  const bars = (rows: { name: string; total: bigint }[]) =>
+    rows.map((r, i) => (
+      <div key={i} className="my-3">
+        <div className="flex justify-between gap-2">
+          {r.name}
+          <b>{money(r.total)}</b>
+        </div>
+        <progress
+          className="w-full accent-teal-600"
+          max={Number(rows.reduce((a, b) => (a > b.total ? a : b.total), 1n))}
+          value={Number(r.total)}
+        />
+      </div>
+    ));
+  const outstanding = (id: string) =>
+    sum(
+      l.filter((y) => y.borrower === id),
+      "left",
+    );
+  const copyStatement = () =>
+    run(async () => {
+      await navigator.clipboard.writeText(
+        [
+          "Ledger Lending · " + user?.name + " · " + today,
+          "Borrowed " + money(sum(ls, "amount")),
+          "Interest " + money(sum(ls, "interest")),
+          "Paid " + money(sum(ls, "paid")),
+          "Outstanding " + money(sum(ls, "left")),
+          ...ls.map((x) =>
+            [
+              x.issued,
+              x.lender,
+              short(x.id),
+              money(x.amount),
+              "Due",
+              dueLabel(x.dues.at(-1).due),
+              "Balance",
+              money(x.left),
+            ].join(" "),
+          ),
+          ...ps.map((x) =>
+            [x.paid, "Payment", money(x.amount), x.method].join(" "),
+          ),
+        ].join("\n"),
+      );
+      M("Statement copied");
+    });
   const notes = field("Notes", "notes", item.notes, "text", undefined, true);
   const rate = (
     <>
@@ -494,6 +667,7 @@ function App() {
               ArrowDownLeft,
               ChartColumn,
               Settings,
+              Layers,
             ][i];
             return (
               <button
@@ -521,14 +695,47 @@ function App() {
         {tab === 0 && (
           <>
             {cards({
+              "Cash on hand": money(cash),
+              "Principal recovered": lent
+                ? String((recovered * 100n) / lent) + "%"
+                : "—",
+              "Total outstanding": money(sum(l, "left")),
+              "Net capital": money(cash + lent - sum(p, "amount")),
               "Principal lent": money(sum(l, "amount")),
               "Payments collected": money(sum(p, "amount")),
               "Outstanding principal": money(sum(l, "outstanding")),
               "Interest earned": money(sum(p, "earned")),
             })}
+            {cash < BigInt(c.threshold || 0) && (
+              <section role="alert">
+                Low cash · {money(cash)} is below {money(c.threshold)}
+              </section>
+            )}
+            <div className="grid lg:grid-cols-2 gap-5">
+              <section>
+                <h2>Outstanding by lender</h2>
+                {bars(
+                  lenders.map((name) => ({
+                    name,
+                    total: sum(
+                      l.filter((x) => (x.lender || "Unassigned") === name),
+                      "left",
+                    ),
+                  })),
+                )}
+              </section>
+              <section>
+                <h2>Top outstanding borrowers</h2>
+                {ranking.length ? bars(ranking) : "No outstanding balances"}
+              </section>
+            </div>
             <div className="grid lg:grid-cols-3 gap-5">
               <section className="lg:col-span-2 min-w-0">
-                <h2>Monthly collections · {c.currency}</h2>
+                <h2>Monthly cash flow · {c.currency}</h2>
+                <p>
+                  <b className="text-blue-500">● Lent</b> &nbsp;{" "}
+                  <b className="text-teal-500">● Collected</b>
+                </p>
                 <ResponsiveContainer width="100%" height={220}>
                   <BarChart data={months}>
                     <CartesianGrid vertical={false} stroke="#edf0f4" />
@@ -539,6 +746,7 @@ function App() {
                       fontSize={11}
                     />
                     <Tooltip />
+                    <Bar dataKey="Lent" fill="#5685df" radius={[6, 6, 0, 0]} />
                     <Bar
                       dataKey="Collected"
                       fill="#0d9488"
@@ -584,6 +792,38 @@ function App() {
             </section>
           </>
         )}
+        {tab === 0 && (
+          <section>
+            <h2>Recent activity</h2>
+            {journal(flow.slice(-5).reverse())}
+          </section>
+        )}
+        {tab === 6 && (
+          <section>
+            <h2>Cash on hand · {money(cash)}</h2>
+            <header>
+              {add("capital")}
+              {options(
+                [
+                  "All types",
+                  "Capital In",
+                  "Capital Out",
+                  "Loan Given",
+                  "Repayment",
+                ],
+                kind,
+                setKind,
+              )}
+              {dates}
+            </header>
+            {journal(
+              flow.filter(
+                (x) =>
+                  period(x.day) && (kind === "All types" || x.kind === kind),
+              ),
+            )}
+          </section>
+        )}
         {tab > 0 && tab < 4 && !user && !detail && (
           <section>
             <header>
@@ -593,19 +833,40 @@ function App() {
                 value={q}
                 onChange={(e) => Q(e.target.value)}
               />
+              {tab === 2 &&
+                options(["All lenders", ...lenders], lender, setLender)}
+              {tab !== 1 && dates}
+              {tab === 3 &&
+                !!active.length &&
+                action("Pay by borrower", () => open("fifo"))}
               {options(
                 tab === 1
                   ? ["All", "Current", "Archived"]
                   : tab === 2
-                    ? ["All", "Active", "Overdue", "Completed"]
-                    : ["All", "Cash", "Transfer", "Card", "Other"],
+                    ? [
+                        "All",
+                        "Active",
+                        "Partially Paid",
+                        "Overdue",
+                        "Completed",
+                      ]
+                    : [
+                        "All",
+                        "Cash",
+                        "Transfer",
+                        "Bank Transfer",
+                        "Cheque",
+                        "UPI",
+                        "Card",
+                        "Other",
+                      ],
                 filter,
                 F,
               )}
             </header>
             {tab === 1
               ? table(
-                  "Borrower|Phone|Address|Status|Balance",
+                  "Borrower|Role|Phone|Address|Status|Balance",
                   b
                     .filter(
                       (x) =>
@@ -615,6 +876,7 @@ function App() {
                     )
                     .map((x) => [
                       action(x.name, () => H(x.id)),
+                      x.role,
                       x.phone,
                       x.address,
                       x.archived ? "Archived" : "Current",
@@ -630,13 +892,22 @@ function App() {
                 ? loans(
                     l.filter(
                       (x) =>
-                        matches(x) && (filter === "All" || filter === x.status),
+                        matches(x) &&
+                        period(x.issued) &&
+                        (lender === "All lenders" ||
+                          (x.lender || "Unassigned") === lender) &&
+                        (filter === "All" ||
+                          (filter === "Partially Paid"
+                            ? !!x.paid && !!x.left
+                            : filter === x.status)),
                     ),
                   )
                 : payments(
                     p.filter(
                       (x) =>
-                        matches(x) && (filter === "All" || filter === x.method),
+                        matches(x) &&
+                        period(x.paid) &&
+                        (filter === "All" || filter === x.method),
                     ),
                   )}
           </section>
@@ -649,6 +920,11 @@ function App() {
                 <h2>{user?.name || detail?.name}</h2>
                 {user ? (
                   <>
+                    {action("Copy statement", copyStatement)}
+                    {!user.archived && add("loan")}
+                    {!!active.length &&
+                      action("Pay by borrower", () => open("fifo"))}
+                    {!ls.length && correct("Delete", "remove", user)}
                     {action("Edit", () => open("borrower", user))}
                     {action(user.archived ? "Restore" : "Archive", () => {
                       if (confirm("Change borrower status?"))
@@ -663,20 +939,27 @@ function App() {
                   </>
                 ) : (
                   <>
-                    {action("Edit notes", () => open("edit", detail))}
+                    {action("Edit loan", () => open("edit", detail))}
+                    {detail &&
+                      !detail.paid &&
+                      correct("Void loan", "void", detail)}
                     {!!detail?.left && add("payment")}
                   </>
                 )}
               </header>
               <p>
                 {user
-                  ? [user.phone, user.address, user.notes].join(" · ")
+                  ? [user.role, user.phone, user.address, user.notes].join(
+                      " · ",
+                    )
                   : [
                       detail?.id,
                       detail?.issued,
                       detail?.rate + "% annual",
                       detail?.basis,
-                      detail?.periods + " " + detail?.frequency,
+                      detail?.simple
+                        ? "Simple"
+                        : detail?.periods + " " + detail?.frequency,
                       detail?.notes,
                     ].join(" · ")}
               </p>
@@ -769,7 +1052,9 @@ function App() {
         <div className="overlay">
           <section role="dialog">
             <header>
-              <h2 className="capitalize">{modal}</h2>
+              <h2 className="capitalize">
+                {modal === "fifo" ? "Pay by borrower" : modal}
+              </h2>
               {action("Close", () => A(""))}
             </header>
             {modal === "receipt" ? (
@@ -798,7 +1083,9 @@ function App() {
                     if (modal === "password") await change(d);
                     else {
                       if (
-                        ["loan", "payment"].includes(modal) &&
+                        ["loan", "payment", "capital", "fifo"].includes(
+                          modal,
+                        ) &&
                         !confirm(
                           "Confirm " +
                             modal +
@@ -824,19 +1111,42 @@ function App() {
                 ) : modal === "settings" ? (
                   <>
                     {field(
-                      "Currency · locked after first loan",
+                      "Currency · locked after first entry",
                       "currency",
                       c.currency,
                       "text",
                       ["LKR", "USD", "EUR", "GBP", "INR"],
                     )}
                     {rate}
+                    {field("Theme", "theme", c.theme, "text", [
+                      "Light",
+                      "Dark",
+                    ])}
+                    {field(
+                      "Low cash threshold",
+                      "threshold",
+                      String(BigInt(c.threshold ?? 500000) / 100n) +
+                        "." +
+                        String(BigInt(c.threshold ?? 500000) % 100n).padStart(
+                          2,
+                          "0",
+                        ),
+                      "number",
+                    )}
                     {field("Upcoming days", "days", c.days, "number")}
                   </>
                 ) : modal === "borrower" ? (
                   <>
                     {field("Name (required)", "name", item.name)}
-                    {field("Phone", "phone", item.phone, "tel", undefined, true)}
+                    {field("Role", "role", item.role, "text", undefined, true)}
+                    {field(
+                      "Phone",
+                      "phone",
+                      item.phone,
+                      "tel",
+                      undefined,
+                      true,
+                    )}
                     {field(
                       "Address",
                       "address",
@@ -848,7 +1158,26 @@ function App() {
                     {notes}
                   </>
                 ) : modal === "edit" ? (
-                  notes
+                  <>
+                    {field(
+                      "Lender",
+                      "lender",
+                      item.lender || "Unassigned",
+                      "text",
+                      lenders,
+                    )}
+                    {notes}
+                  </>
+                ) : modal === "capital" ? (
+                  <>
+                    {field("Movement", "kind", "Capital In", "text", [
+                      "Capital In",
+                      "Capital Out",
+                    ])}
+                    {field("Amount", "amount", "", "number")}
+                    {field("Date", "posted", today, "date")}
+                    {notes}
+                  </>
                 ) : modal === "loan" ? (
                   <>
                     {field(
@@ -858,44 +1187,112 @@ function App() {
                       "text",
                       b
                         .filter((x) => !x.archived)
-                        .map((x) => ({ ...x, name: x.name + " · " + (x.phone || short(x.id)) })),
+                        .map((x) => ({
+                          ...x,
+                          name: x.name + " · " + (x.phone || short(x.id)),
+                        })),
                     )}
+                    {field("Lender", "lender", "Unassigned", "text", lenders)}
+                    <label>
+                      Plan
+                      <select
+                        name="plan"
+                        value={plan}
+                        onChange={(e) => setPlan(e.target.value)}
+                      >
+                        <option>Scheduled</option>
+                        <option>Simple</option>
+                      </select>
+                    </label>
                     {field("Principal", "amount", "", "number")}
                     {field("Issue date", "issued", today, "date")}
-                    {rate}
-                    {field("Frequency", "frequency", "Monthly", "text", [
-                      "Daily",
-                      "Weekly",
-                      "Monthly",
-                    ])}
-                    {field("Installments", "periods", 12, "number")}
-                    {notes}
-                    <p>
-                      Equal principal. Flat uses original principal. Reducing
-                      uses each scheduled opening balance.
-                    </p>
+                    {plan === "Simple" ? (
+                      <>
+                        {field(
+                          "Due date (optional)",
+                          "due",
+                          "",
+                          "date",
+                          undefined,
+                          true,
+                        )}
+                        {notes}
+                        <p>
+                          One interest-free balance. Leave the date blank for an
+                          open-ended loan.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        {rate}
+                        {field("Frequency", "frequency", "Monthly", "text", [
+                          "Daily",
+                          "Weekly",
+                          "Monthly",
+                        ])}
+                        {field("Installments", "periods", 12, "number")}
+                        {notes}
+                        <p>
+                          Equal principal. Flat uses original principal.
+                          Reducing uses each scheduled opening balance.
+                        </p>
+                      </>
+                    )}
                   </>
                 ) : (
                   <>
-                    {field(
-                      "Loan · balance",
-                      "loan",
-                      loan,
-                      "text",
-                      active.map((x) => ({
-                        id: x.id,
-                        name:
-                          x.name + " · " + short(x.id) + " · " + money(x.left),
-                      })),
+                    {modal === "fifo" ? (
+                      <>
+                        <p>
+                          Apply to the oldest open loan first, then the next.
+                        </p>
+                        {field(
+                          "Borrower · balance",
+                          "borrower",
+                          person,
+                          "text",
+                          b
+                            .filter((x) => outstanding(x.id) > 0n)
+                            .map((x) => ({
+                              id: x.id,
+                              name:
+                                x.name +
+                                " · " +
+                                short(x.id) +
+                                " · " +
+                                money(outstanding(x.id)),
+                            })),
+                        )}
+                      </>
+                    ) : (
+                      field(
+                        "Loan · balance",
+                        "loan",
+                        loan,
+                        "text",
+                        active.map((x) => ({
+                          id: x.id,
+                          name:
+                            x.name +
+                            " · " +
+                            short(x.id) +
+                            " · " +
+                            money(x.left),
+                        })),
+                      )
                     )}
                     {field("Amount", "amount", "", "number")}
                     {field("Date", "paid", today, "date")}
                     {field("Method", "method", "Cash", "text", [
                       "Cash",
                       "Transfer",
+                      "Bank Transfer",
+                      "UPI",
+                      "Cheque",
                       "Card",
                       "Other",
                     ])}
+                    {notes}
                     {field(
                       "Reference",
                       "reference",
@@ -911,7 +1308,9 @@ function App() {
                 ) : modal === "loan" && !b.some((x) => !x.archived) ? (
                   <p>Add a current borrower first.</p>
                 ) : (
-                  <button disabled={busy}>Save {modal}</button>
+                  <button disabled={busy}>
+                    Save {modal === "fifo" ? "payment" : modal}
+                  </button>
                 )}
               </form>
             )}

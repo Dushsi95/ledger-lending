@@ -61,12 +61,55 @@ assert.equal(
   (await rpc("read")).s.reduce((t, x) => t + x.interest, 0),
   500,
 );
-const {allocate,sum}=await import("./finance.ts");
-const ledger=allocate(await rpc("read"),"2024-06-01");
-assert.equal(sum(ledger.p,"earned"),200n);
-assert.equal(sum(ledger.l,"outstanding"),10001n);
-assert.equal(ledger.l.find(x=>x.id===loan).left,0n);
-await db.close();
+const { allocate, sum } = await import("./finance.ts");
+const ledger = allocate(await rpc("read"), "2024-06-01");
+assert.equal(sum(ledger.p, "earned"), 200n);
+assert.equal(sum(ledger.l, "outstanding"), 10001n);
+assert.equal(ledger.l.find((x) => x.id === loan).left, 0n);
+
 console.log("Ledger checks passed");
 
-
+await db.exec("reset role");
+await db.exec(readFileSync("002.sql", "utf8"));
+await db.exec("set role authenticated");
+await assert.rejects(db.query("select * from capital"));
+await rpc("capital", {
+  id: crypto.randomUUID(),
+  amount: "200",
+  posted: "2024-01-01",
+  kind: "Capital In",
+});
+const simple = crypto.randomUUID();
+await rpc("loan", {
+  id: simple,
+  plan: "Simple",
+  borrower,
+  issued: "2024-02-02",
+  lender: "Hiruni",
+  amount: "50",
+});
+const fifo = {
+  id: crypto.randomUUID(),
+  borrower,
+  amount: "110",
+  paid: "2024-03-01",
+  method: "Cash",
+};
+await rpc("fifo", fifo);
+await assert.rejects(rpc("fifo", fifo), /duplicate/);
+await assert.rejects(
+  rpc("fifo", { ...fifo, id: crypto.randomUUID(), amount: "50" }),
+  /exceeds/,
+);
+const snap = await rpc("read");
+assert.equal(snap.capital[0].amount, 20000);
+assert.deepEqual(
+  snap.p.slice(-2).map((x) => x.amount),
+  [10301, 699],
+);
+await assert.rejects(rpc("void", { id: simple }), /Reverse/);
+await rpc("reverse", { id: snap.p.at(-1).id });
+await rpc("void", { id: simple });
+assert.equal((await rpc("read")).l.length, 2);
+await db.close();
+console.log("Upgrade passed");
